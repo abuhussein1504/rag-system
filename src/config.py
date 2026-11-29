@@ -18,8 +18,8 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
- 
-    APP_NAME: str 
+
+    APP_NAME: str
     APP_VERSION: str
 
     FILE_ALLOWED_TYPES: list[str]
@@ -33,7 +33,6 @@ class Settings(BaseSettings):
     EMBEDDING_BACKEND: EmbeddingBackend
     EMBEDDING_MODEL_ID: str
     EMBEDDING_MODEL_SIZE: int
-    GOOGLE_API_KEY: SecretStr | None = None
     REMOTE_EMBEDDER_URL: str | None = None
 
     # VECTOR
@@ -42,30 +41,28 @@ class Settings(BaseSettings):
     VECTOR_DB_DISTANCE_METHOD: DistanceMethod = DistanceMethod.COSINE
 
     # GENERATION
-    GENERATION_BACKEND: GenerationBackend = GenerationBackend.GEMINI
-    GENERATION_MODEL_ID: str = "gemini-2.5-flash"
+    GENERATION_BACKEND: GenerationBackend = GenerationBackend.OPENAI_COMPATIBLE
+    GENERATION_BASE_URL: str | None = "https://api.groq.com/openai/v1"
+    GENERATION_API_KEY: SecretStr | None = None
+    GENERATION_MODEL_ID: str = "openai/gpt-oss-20b"
     GENERATION_TEMPERATURE: float = Field(default=0.0, ge=0, le=2)
-    GENERATION_BASE_URL: str | None = None  # for openai_compatible backends
-    GENERATION_API_KEY: SecretStr | None = None  # gemini falls back to GOOGLE_API_KEY
-    DEFAULT_RETRIEVER: RetrieverName = RetrieverName.DENSE
+    GENERATION_REASONING_EFFORT: str | None = None
+    DEFAULT_RETRIEVER: RetrieverName = RetrieverName.HYBRID
 
-    # JUDGE (grades the answers; anything left empty is taken from the GENERATION settings)
+    # JUDGE
     JUDGE_BACKEND: GenerationBackend | None = None
     JUDGE_MODEL_ID: str | None = None
     JUDGE_BASE_URL: str | None = None
     JUDGE_API_KEY: SecretStr | None = None
-
-    GENERATION_REASONING_EFFORT: str | None = None  # e.g. "low" for gpt-oss models on Groq
     JUDGE_REASONING_EFFORT: str | None = None
-
 
     @model_validator(mode="after")
     def _check_overlap(self) -> "Settings":
         if self.FILE_DEFAULT_OVERLAP_SIZE >= self.FILE_DEFAULT_CHUNK_SIZE:
             raise ValueError("FILE_DEFAULT_OVERLAP_SIZE must be smaller than chunk size")
-        return self   
+        return self
 
- 
+
 @lru_cache
 def get_settings() -> Settings:
-    return Settings() # type: ignore[call-arg]
+    return Settings()  # type: ignore[call-arg]

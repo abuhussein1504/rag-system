@@ -8,7 +8,6 @@ from pydantic import SecretStr
 
 from src.core.llm.base import LLMError
 from src.core.llm.factory import build_llm, llm_from_settings
-from src.core.llm.gemini import GeminiLLM, _is_retryable
 from src.core.llm.openai_compat import OpenAICompatibleLLM
 from src.models.enums import GenerationBackend
 
@@ -126,27 +125,15 @@ def test_unexpected_or_empty_responses_are_llm_errors(monkeypatch, body):
         make().generate("s", "p")
 
 
-# ---- Gemini: daily quota fails fast
-
-def test_gemini_daily_quota_is_not_retried_but_short_limits_are():
-    daily = {"error": {"message": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}}
-    from google.genai import errors
-
-    assert not _is_retryable(errors.APIError(429, daily))
-    assert _is_retryable(errors.APIError(429, {"error": {"message": "slow down"}}))
-    assert _is_retryable(errors.APIError(503, {}))
-
-
 # ---- choosing the provider from settings
 
 def settings(**overrides):
     base = {
-        "GENERATION_BACKEND": GenerationBackend.GEMINI,
+        "GENERATION_BACKEND": GenerationBackend.OPENAI_COMPATIBLE,
         "GENERATION_MODEL_ID": "gen-model",
         "GENERATION_TEMPERATURE": 0.3,
-        "GENERATION_BASE_URL": None,
-        "GENERATION_API_KEY": None,
-        "GOOGLE_API_KEY": SecretStr("google-key"),
+        "GENERATION_BASE_URL": "http://gen.test/v1",
+        "GENERATION_API_KEY": SecretStr("gen-key"),
         "JUDGE_BACKEND": None,
         "JUDGE_MODEL_ID": None,
         "JUDGE_BASE_URL": None,
@@ -155,20 +142,16 @@ def settings(**overrides):
     return SimpleNamespace(**{**base, **overrides})
 
 
-def test_gemini_is_the_default_and_uses_the_google_key():
+def test_the_generator_uses_the_generation_settings():
     llm = llm_from_settings(settings())
-    assert isinstance(llm, GeminiLLM)
-    assert llm.model_id == "gen-model"
+    assert isinstance(llm, OpenAICompatibleLLM)
+    assert (llm.model_id, llm.base_url, llm.api_key) == (
+        "gen-model", "http://gen.test/v1", "gen-key")
+    assert llm.temperature == 0.3
 
 
 def test_reasoning_effort_comes_from_the_role_specific_setting():
-    s = settings(
-        GENERATION_BACKEND=GenerationBackend.OPENAI_COMPATIBLE,
-        GENERATION_BASE_URL="http://api.test/v1",
-        GENERATION_API_KEY=SecretStr("k"),
-        GENERATION_REASONING_EFFORT="low",
-        JUDGE_REASONING_EFFORT="high",
-    )
+    s = settings(GENERATION_REASONING_EFFORT="low", JUDGE_REASONING_EFFORT="high")
     gen = llm_from_settings(s)
     judge = llm_from_settings(s, judge=True)
     assert isinstance(gen, OpenAICompatibleLLM)
@@ -177,67 +160,47 @@ def test_reasoning_effort_comes_from_the_role_specific_setting():
     assert judge.reasoning_effort == "high"
 
 
-def test_openai_compatible_generator():
+def test_judge_inherits_url_and_key_but_never_the_temperature():
+    judge = llm_from_settings(settings(JUDGE_MODEL_ID="judge-model"), judge=True)
+    assert isinstance(judge, OpenAICompatibleLLM)
+    assert (judge.model_id, judge.base_url, judge.api_key) == (
+        "judge-model", "http://gen.test/v1", "gen-key")
+    assert judge.temperature == 0.0  # a judge should not be creative
+
+
+def test_judge_without_its_own_model_uses_the_generators_model():
+    judge = llm_from_settings(settings(), judge=True)
+    assert isinstance(judge, OpenAICompatibleLLM)
+    assert judge.model_id == "gen-model"
+
+
+def test_judge_can_use_a_different_provider_entirely():
     s = settings(
-        GENERATION_BACKEND=GenerationBackend.OPENAI_COMPATIBLE,
-        GENERATION_BASE_URL="http://api.test/v1",
-        GENERATION_API_KEY=SecretStr("k"),
-    )
-    llm = llm_from_settings(s)
-    assert isinstance(llm, OpenAICompatibleLLM)
-    assert llm.temperature == 0.3
-
-
-def test_judge_inherits_everything_when_nothing_is_set():
-    llm = llm_from_settings(settings(), judge=True)
-    assert isinstance(llm, GeminiLLM)
-    assert llm.model_id == "gen-model"
-    assert llm.temperature == 0.0
-
-
-def test_judge_can_use_a_different_provider():
-    s = settings(
-        JUDGE_BACKEND=GenerationBackend.OPENAI_COMPATIBLE,
         JUDGE_MODEL_ID="judge-model",
         JUDGE_BASE_URL="http://judge.test/v1",
         JUDGE_API_KEY=SecretStr("judge-key"),
     )
     judge = llm_from_settings(s, judge=True)
+    gen = llm_from_settings(s)
     assert isinstance(judge, OpenAICompatibleLLM)
+    assert isinstance(gen, OpenAICompatibleLLM)
     assert (judge.model_id, judge.base_url, judge.api_key) == (
         "judge-model", "http://judge.test/v1", "judge-key")
-    assert isinstance(llm_from_settings(s), GeminiLLM)
-
-
-def test_a_judge_on_another_provider_does_not_reuse_the_generators_key():
-    s = settings(
-        GENERATION_BACKEND=GenerationBackend.OPENAI_COMPATIBLE,
-        GENERATION_BASE_URL="http://gen.test/v1",
-        GENERATION_API_KEY=SecretStr("gen-key"),
-        JUDGE_BACKEND=GenerationBackend.OPENAI_COMPATIBLE,
-        JUDGE_BASE_URL="http://judge.test/v1",
-    )
-    inherited = llm_from_settings(s, judge=True)
-    assert isinstance(inherited, OpenAICompatibleLLM)
-    assert inherited.api_key == "gen-key"
+    assert gen.base_url == "http://gen.test/v1"  # the generator is unchanged
 
 
 @pytest.mark.parametrize("kwargs", [
     {"api_key": None, "base_url": "http://x"},
     {"api_key": "k", "base_url": None},
 ])
-def test_openai_compatible_needs_key_and_url(kwargs):
+def test_a_key_and_a_url_are_both_required(kwargs):
     with pytest.raises(RuntimeError):
         build_llm(GenerationBackend.OPENAI_COMPATIBLE, model_id="m", temperature=0.0, **kwargs)
 
 
-def test_gemini_needs_a_key():
-    with pytest.raises(RuntimeError):
-        build_llm(GenerationBackend.GEMINI, model_id="m", api_key=None, base_url=None,
-                  temperature=0.0)
-
-
-def test_unsupported_backend():
+def test_unknown_backend_is_rejected():
     with pytest.raises(ValueError):
-        build_llm(GenerationBackend.OLLAMA, model_id="m", api_key="k", base_url="u",
-                  temperature=0.0)
+        build_llm(
+            "nope",  # type: ignore[arg-type]
+            model_id="m", api_key="k", base_url="u", temperature=0.0,
+        )

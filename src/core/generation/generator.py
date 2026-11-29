@@ -9,7 +9,7 @@ from src.models.schemas import Answer, Citation, RetrievedChunk
 
 logger = logging.getLogger(__name__)
 
-_CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+_CITATION = re.compile(r"[\[【](\d+(?:\s*[,，]\s*\d+)*)[\]】]")
 
 
 def extract_citations(
@@ -17,7 +17,7 @@ def extract_citations(
 ) -> list[Citation]:
     numbers: list[int] = []
     for match in _CITATION.finditer(text):
-        for raw in match.group(1).split(","):
+        for raw in re.split(r"\s*[,，]\s*", match.group(1)):
             n = int(raw)
             if 1 <= n <= len(hits) and n not in numbers:
                 numbers.append(n)

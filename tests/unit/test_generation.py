@@ -64,6 +64,11 @@ def test_citations_are_ordered_by_first_mention_and_deduplicated():
     assert [c.chunk_id for c in cites] == ["b", "a", "c"]
 
 
+def test_full_width_brackets_are_citations_too():
+    cites = extract_citations("Parallel blocks【1】 and more [2，3].", HITS)
+    assert [c.number for c in cites] == [1, 2, 3]
+
+
 def test_out_of_range_citations_are_ignored():
     assert extract_citations("Nothing [0] [4] [99]", HITS) == []
 

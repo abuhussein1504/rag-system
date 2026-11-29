@@ -7,9 +7,7 @@ from fastapi import Path as PathParam
 from src.config import Settings, get_settings
 from src.core.llm.base import LLMClient
 from src.core.llm.factory import llm_from_settings
-from src.models.enums import EmbeddingBackend
 from src.stores.embedding.base import Embedder
-from src.stores.embedding.gemini_embedder import GeminiEmbedder
 from src.stores.embedding.remote_embedder import RemoteEmbedder
 from src.stores.reranking.base import Reranker
 from src.stores.reranking.remote_reranker import RemoteReranker
@@ -20,22 +18,9 @@ from src.stores.vectordb.qdrant import QdrantStore
 @lru_cache
 def get_embedder() -> Embedder:
     s = get_settings()
-    if s.EMBEDDING_BACKEND == EmbeddingBackend.GEMINI:
-        if s.GOOGLE_API_KEY is None:
-            raise RuntimeError("GOOGLE_API_KEY is required for the gemini backend")
-        return GeminiEmbedder(
-            s.GOOGLE_API_KEY.get_secret_value(),
-            s.EMBEDDING_MODEL_ID or "gemini-embedding-001",
-            s.EMBEDDING_MODEL_SIZE,
-        )
-    if s.EMBEDDING_BACKEND == EmbeddingBackend.REMOTE:
-        if not s.REMOTE_EMBEDDER_URL:
-            raise RuntimeError("REMOTE_EMBEDDER_URL is required for the remote backend")
-        return RemoteEmbedder(
-            base_url=s.REMOTE_EMBEDDER_URL,
-            dimension=s.EMBEDDING_MODEL_SIZE,
-        )
-    raise ValueError(f"Unsupported embedding backend: {s.EMBEDDING_BACKEND}")
+    if not s.REMOTE_EMBEDDER_URL:
+        raise RuntimeError("REMOTE_EMBEDDER_URL is required for the remote embedder")
+    return RemoteEmbedder(base_url=s.REMOTE_EMBEDDER_URL, dimension=s.EMBEDDING_MODEL_SIZE)
 
 
 @lru_cache
