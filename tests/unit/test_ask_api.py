@@ -1,7 +1,7 @@
-from main import app
 from src.api.dependencies import get_llm
 from src.core.generation.prompt import REFUSAL_TEXT
 from src.core.llm.base import LLMError
+from src.main import app
 
 
 class ScriptedLLM:

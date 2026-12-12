@@ -18,11 +18,20 @@ def _point_id(chunk_id: str) -> str:
 
 class QdrantStore:
     def __init__(
-        self, path: str, distance: DistanceMethod = DistanceMethod.COSINE
+        self,
+        path: str | None = None,
+        distance: DistanceMethod = DistanceMethod.COSINE,
+        *,
+        url: str | None = None,
     ) -> None:
-        abs_path = Path(path).resolve()
-        abs_path.mkdir(parents=True, exist_ok=True)
-        self.client = QdrantClient(path=str(abs_path))
+        if url:
+            self.client = QdrantClient(url=url)
+        elif path:
+            abs_path = Path(path).resolve()
+            abs_path.mkdir(parents=True, exist_ok=True)
+            self.client = QdrantClient(path=str(abs_path))
+        else:
+            raise ValueError("QdrantStore needs a server url or a local path")
         self.distance = _DISTANCES[distance]
 
     def ensure_collection(self, name: str, dimension: int) -> None:

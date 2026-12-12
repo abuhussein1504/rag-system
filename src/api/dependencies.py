@@ -27,7 +27,7 @@ def get_embedder() -> Embedder:
 def get_vector_store() -> VectorStore:
     s = get_settings()
     return QdrantStore(
-        s.VECTOR_DB_PATH, s.VECTOR_DB_DISTANCE_METHOD
+        s.VECTOR_DB_PATH, s.VECTOR_DB_DISTANCE_METHOD, url=s.VECTOR_DB_URL
     )
 
 

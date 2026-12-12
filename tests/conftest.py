@@ -4,9 +4,9 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from main import app
 from src.api.dependencies import get_embedder, get_vector_store
 from src.config import get_settings
+from src.main import app
 from src.models.enums import DistanceMethod
 from src.stores.vectordb.qdrant import QdrantStore
 

@@ -1,5 +1,3 @@
-"""Tests carry their own settings, so they never depend on a local .env or on CI variables."""
-
 import os
 
 _TEST_ENV = {
@@ -13,6 +11,7 @@ _TEST_ENV = {
     "EMBEDDING_BACKEND": "remote",
     "EMBEDDING_MODEL_ID": "test-model",
     "EMBEDDING_MODEL_SIZE": "768",
+    "REMOTE_EMBEDDER_URL": "http://embedder.test",
     "VECTOR_DB_BACKEND": "qdrant",
     "VECTOR_DB_PATH": "data/indexes/qdrant",
 }
