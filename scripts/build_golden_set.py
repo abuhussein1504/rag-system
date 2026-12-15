@@ -4,7 +4,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from src.core.evaluation.golden import GoldItem, load_golden, original_name
+from src.core.evaluation.golden import GoldItem, is_relevant, load_golden, original_name
 from src.models.schemas import Chunk
 
 MIN_CHARS = 300
@@ -31,7 +31,6 @@ def main() -> None:
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     existing = load_golden(out) if out.exists() else []
-    used = {(g.doc, g.page, g.start_char) for g in existing}
     used_ids = {g.id for g in existing}
     number = len(existing) + 1
 
@@ -40,10 +39,11 @@ def main() -> None:
     print(f"{len(chunks)} chunks available, {len(existing)} questions so far.")
 
     for chunk in chunks:
-        doc = original_name(chunk.metadata.get("source", ""))
-        page = chunk.metadata.get("page")
-        if (doc, page, chunk.start_char) in used:
+        if any(is_relevant(chunk, item) for item in existing):
             continue
+
+        doc = original_name(str(chunk.metadata.get("source", "")))
+        page = chunk.metadata.get("page")
 
         print("\n" + "=" * 70)
         print(f"{doc}   page={page}   questions so far: {len(used_ids)}")
@@ -56,6 +56,8 @@ def main() -> None:
         if not question:
             continue
 
+        answer = input("Answer passage (Enter = use full chunk): ").strip()
+
         while f"q{number:03d}" in used_ids:
             number += 1
         try:
@@ -64,17 +66,15 @@ def main() -> None:
                 question=question,
                 doc=doc,
                 page=page,
-                start_char=chunk.start_char,
-                end_char=chunk.end_char,
-                preview=chunk.text[:80].replace("\n", " "),
+                answers=[answer or chunk.text],
             )
-        except ValidationError:
-            print("Too short, skipped.")
+        except ValidationError as exc:
+            print(f"Skipped: {exc.errors()[0]['msg']}")
             continue
 
         with out.open("a", encoding="utf-8") as f:
             f.write(item.model_dump_json() + "\n")
-        used.add((doc, page, chunk.start_char))
+        existing.append(item)
         used_ids.add(item.id)
 
     print(f"\nDone. {len(used_ids)} questions in {out}")

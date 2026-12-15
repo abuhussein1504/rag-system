@@ -125,3 +125,38 @@ def test_compare_table_lists_each_report():
     assert "| 01_x | 0.500 |" in table
     assert "0.600" in table
 
+
+def test_build_golden_set_writes_valid_item_and_skips_covered_chunks(tmp_path, monkeypatch):
+    import sys
+
+    from scripts import build_golden_set
+
+    processed = tmp_path / "processed" / "p1"
+    processed.mkdir(parents=True)
+    text = ("Functions should be small and focused on one responsibility. " * 8).strip()
+    chunk = make_chunk(text, page=3)
+    (processed / "a.jsonl").write_text(chunk.model_dump_json() + "\n", encoding="utf-8")
+
+    out = tmp_path / "golden.jsonl"
+    prompts = iter(["How should functions be structured?", ""])
+    monkeypatch.setattr("builtins.input", lambda _: next(prompts))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["build_golden_set.py", "--project", "p1", "--data-dir", str(tmp_path), "--out", str(out)],
+    )
+
+    build_golden_set.main()
+    items = load_golden(out)
+    assert len(items) == 1
+    assert items[0].answers == [text]
+    assert items[0].doc == "a.pdf"
+    assert items[0].page == 3
+
+    # Re-running skips the already-covered chunk without calling input().
+    monkeypatch.setattr(
+        "builtins.input", lambda _: (_ for _ in ()).throw(AssertionError("prompted"))
+    )
+    build_golden_set.main()
+    assert len(load_golden(out)) == 1
+
